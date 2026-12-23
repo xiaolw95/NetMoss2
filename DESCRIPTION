@@ -32,6 +32,6 @@ Suggests:
     rsparcc,
     testthat (>= 3.0.0)
 Remotes:
-    MPBA/r-sparcc
+    rsparcc=github::MPBA/r-sparcc
 Config/testthat/edition: 3
 LazyData: true 
