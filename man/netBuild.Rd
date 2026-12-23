@@ -4,7 +4,7 @@
 \alias{netBuild}
 \title{Building microbial networks}
 \usage{
-netBuild(case_dir, control_dir, method = "sparcc")
+netBuild(case_dir, control_dir, method = "sparcc", p_adjust = "holm", overwrite = TRUE)
 }
 \arguments{
 \item{case_dir}{string.The directory of diseased data set or a single diseased file.}
@@ -12,9 +12,11 @@ netBuild(case_dir, control_dir, method = "sparcc")
 \item{control_dir}{string.The directory of healthy data set or a single healthy file.}
 
 \item{method}{string. The method chosen to build microbial networks which can be "sparcc" or "pearson".}
+\item{p_adjust}{Pearson multiple-testing correction, applied symmetrically.}
+\item{overwrite}{Whether to overwrite existing output files.}
 }
 \value{
-microbial networks of case and control data set.
+Invisibly returns a list of case and control output file paths; files are written to disk.
 }
 \description{
 This is a function to build microbial networks using abundance matrix.
@@ -25,7 +27,7 @@ case_dir = mydata[[1]]
 control_dir = mydata[[2]]
 netBuild(case_dir = case_dir,
      control_dir = control_dir,
-     method = "sparcc")
+     method = "pearson")
 
 
 }

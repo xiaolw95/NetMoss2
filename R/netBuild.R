@@ -5,7 +5,9 @@
 #' @param control_dir string.The directory of healthy data set or a single healthy file.
 #' @param method string. The method chosen to build microbial networks which can be "sparcc" or "pearson".
 #'
-#' @return microbial networks of case and control data set.
+#' @param p_adjust Pearson multiple-testing correction (default Holm, applied symmetrically).
+#' @param overwrite Replace existing output files (default TRUE). Unexpected stale network files are rejected.
+#' @return Invisibly returns a list of case and control output file paths; files are written to disk.
 #' @export
 #' @importFrom utils write.table
 #'
@@ -15,323 +17,80 @@
 #' control_dir = mydata[[2]]
 #' netBuild(case_dir = case_dir,
 #'      control_dir = control_dir,
-#'      method = "sparcc")
+#'      method = "pearson")
 #'
 #'
-netBuild <- function(case_dir,
-                     control_dir,
-                     method = "sparcc") {
-  my.wd1 = getwd()
-
-  message ("building networks...")
-
-  if (length(case_dir) > 1 || length(control_dir) > 1)
-  {
-    net_case_dir = my.wd1
-    net_control_dir = my.wd1
-
-    ######build networks############################################
-    ###sparcc
-    if (method == "sparcc")
-    {
-      ###case network
-      d = case_dir
-      rownames(d) = d[, 1]
-      d = d[, -1]
-      aa = t(d)
-      sparcc.amgut = sparcc(aa)
-      adjacency_weight_sparcc = sparcc.amgut$CORR
-      colnames(adjacency_weight_sparcc) <- colnames(aa)
-      rownames(adjacency_weight_sparcc) <- colnames(aa)
-      write.table(
-        adjacency_weight_sparcc,
-        paste0(net_case_dir, "/d_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-
-      ###control network
-      h = control_dir
-      rownames(h) = h[, 1]
-      h = h[, -1]
-      aa = t(h)
-      sparcc.amgut = sparcc(aa)
-      adjacency_weight_sparcc = sparcc.amgut$CORR
-      colnames(adjacency_weight_sparcc) <- colnames(aa)
-      rownames(adjacency_weight_sparcc) <- colnames(aa)
-      write.table(
-        adjacency_weight_sparcc,
-        paste0(net_control_dir, "/h_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
+netBuild <- function(case_dir, control_dir, method="sparcc",
+                     p_adjust="holm", overwrite=TRUE) {
+  method <- match.arg(tolower(method),c("sparcc","pearson"))
+  p_adjust <- match.arg(p_adjust,stats::p.adjust.methods)
+  if (method=="sparcc" && !requireNamespace("rsparcc",quietly=TRUE))
+    stop("SparCC requires rsparcc; install with remotes::install_github('MPBA/r-sparcc') or choose method='pearson'.",call.=FALSE)
+  if (!is.logical(overwrite)||length(overwrite)!=1L||is.na(overwrite)) stop("overwrite must be TRUE or FALSE")
+  case <- .nm_input(case_dir,"case abundance")
+  ctrl <- .nm_input(control_dir,"control abundance")
+  # Validate all inputs before creating any output.
+  build <- function(m,label) {
+    if (ncol(m)<3L) .nm_stop(label,"network building requires at least 3 samples")
+    if (any(colSums(m)==0)) .nm_stop(label,"zero-total sample; remove it explicitly before network building")
+    keep <- if (method=="pearson") apply(m,1L,stats::sd)>0 else rowSums(m)>0
+    if (any(!keep)) warning(label,": excluding ",sum(!keep)," constant/all-zero taxa from estimation; retaining isolated nodes in output",call.=FALSE)
+    if (sum(keep) < (if(method=="sparcc") 3L else 2L)) .nm_stop(label,"too few estimable taxa for the selected method")
+    aa <- t(m[keep,,drop=FALSE])
+    if (method=="pearson") {
+      z <- psych::corr.test(aa,method="pearson",adjust=p_adjust,ci=FALSE)
+      out <- z$r
+      # psych returns raw p below and adjusted p above the diagonal.
+      # Use the adjusted test symmetrically, not an asymmetric mask.
+      pp <- pmax(z$p,t(z$p))
+      if (any(!is.finite(out)) || any(!is.finite(pp))) .nm_stop(label,"non-finite Pearson result")
+      out[pp>0.05] <- 0
+    } else {
+      z <- rsparcc::sparcc(aa)
+      out <- z$CORR
     }
-
-    ###pearson
-    if (method == "pearson")
-    {
-      d = case_dir
-      rownames(d) = d[, 1]
-      d = d[, -1]
-      cor = corr.test(t(d))$r
-      pv = corr.test(t(d))$p
-      cor[pv > 0.05] = 0
-      write.table(
-        cor,
-        paste0(net_case_dir, "/d_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-
-      ###control network
-      h = control_dir
-      rownames(h) = h[, 1]
-      h = h[, -1]
-      cor = corr.test(t(d))$r
-      pv = corr.test(t(d))$p
-      cor[pv > 0.05] = 0
-      write.table(
-        cor,
-        paste0(net_control_dir, "/h_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-    }
-
-  } else if (file_test('-f', case_dir) &&
-             file_test('-f', control_dir))
-  {
-    net_case_dir = my.wd1
-    net_control_dir = my.wd1
-
-    ######build networks############################################
-    ###sparcc
-    if (method == "sparcc")
-    {
-      ###case network
-      d = read.table(case_dir,
-                     header = T,
-                     sep = '\t',
-                     row.names = 1)
-      aa = t(d)
-      sparcc.amgut = sparcc(aa)
-      adjacency_weight_sparcc = sparcc.amgut$CORR
-      colnames(adjacency_weight_sparcc) <- colnames(aa)
-      rownames(adjacency_weight_sparcc) <- colnames(aa)
-      write.table(
-        adjacency_weight_sparcc,
-        paste0(net_case_dir, "/d_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-
-      ###control network
-      h = read.table(
-        control_dir,
-        header = T,
-        sep = '\t',
-        row.names = 1
-      )
-      aa = t(h)
-      sparcc.amgut = sparcc(aa)
-      adjacency_weight_sparcc = sparcc.amgut$CORR
-      colnames(adjacency_weight_sparcc) <- colnames(aa)
-      rownames(adjacency_weight_sparcc) <- colnames(aa)
-      write.table(
-        adjacency_weight_sparcc,
-        paste0(net_control_dir, "/h_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-    }
-
-    ###pearson
-    if (method == "pearson")
-    {
-      d = read.table(case_dir,
-                     header = T,
-                     sep = '\t',
-                     row.names = 1)
-      cor = corr.test(t(d))$r
-      pv = corr.test(t(d))$p
-      cor[pv > 0.05] = 0
-      write.table(
-        cor,
-        paste0(net_case_dir, "/d_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-
-      ###control network
-      h = read.table(
-        control_dir,
-        header = T,
-        sep = '\t',
-        row.names = 1
-      )
-      cor = corr.test(t(d))$r
-      pv = corr.test(t(d))$p
-      cor[pv > 0.05] = 0
-      write.table(
-        cor,
-        paste0(net_control_dir, "/h_net.txt"),
-        col.names = NA,
-        sep = '\t',
-        quote = FALSE
-      )
-    }
-
-  } else
-  {
-    ###########if no output directory then create########
-    case.dir = strsplit(case_dir, "\\/")
-    net_case_dir = case.dir[[1]][1]
-    for (n in 2:(length(case.dir[[1]]) - 1))
-    {
-      net_case_dir = paste(net_case_dir, case.dir[[1]][n], sep = "/")
-    }
-    net_case_dir = paste(net_case_dir, "net_case_dir", sep = "/")
-    control.dir = strsplit(control_dir, "\\/")
-    net_control_dir = control.dir[[1]][1]
-    for (n in 2:(length(control.dir[[1]]) - 1))
-    {
-      net_control_dir = paste(net_control_dir, control.dir[[1]][n], sep = "/")
-    }
-    net_control_dir = paste(net_control_dir, "net_control_dir", sep = "/")
-    dir.create(as.character(net_case_dir))
-    dir.create(as.character(net_control_dir))
-
-    #case dir
-    case_data_list <- list()
-    case_samples <- c()
-    setwd(case_dir)
-    dir3 = list.files()
-    n3 = length(dir3)
-    for (m in 1:n3)
-    {
-      x.case.net = read.table(
-        file = dir3[m],
-        header = T,
-        sep = "\t",
-        row.names = 1
-      )
-      case_data_list[[m]] = x.case.net
-      case_samples <-
-        c(case_samples, length(colnames(x.case.net)) - 1)
-    }
-    #control dir
-    control_data_list <- list()
-    control_samples <- c()
-    setwd(control_dir)
-    dir4 = list.files()
-    n4 = length(dir4)
-    for (m in 1:n4)
-    {
-      x.control.net = read.table(
-        file = dir4[m],
-        header = T,
-        sep = "\t",
-        row.names = 1
-      )
-      control_data_list[[m]] = x.control.net
-      control_samples <-
-        c(control_samples, length(colnames(x.control.net)) - 1)
-    }
-
-    ###sparcc
-    if (method == "sparcc")
-    {
-      ###case network
-      for (kk in 1:n3)
-      {
-        eval(parse(text = paste(
-          "d = case_data_list[[", kk, "]]", sep = ""
-        )))
-        aa = t(d)
-        sparcc.amgut = sparcc(aa)
-        adjacency_weight_sparcc = sparcc.amgut$CORR
-        colnames(adjacency_weight_sparcc) <- colnames(aa)
-        rownames(adjacency_weight_sparcc) <- colnames(aa)
-        write.table(
-          adjacency_weight_sparcc,
-          paste0(net_case_dir, "/d_study_net", kk, ".txt"),
-          col.names = NA,
-          sep = '\t',
-          quote = FALSE
-        )
-
-      }
-      ###control network
-      for (kk in 1:n4)
-      {
-        eval(parse(text = paste(
-          "h = control_data_list[[", kk, "]]", sep = ""
-        )))
-        aa = t(h)
-        sparcc.amgut = sparcc(aa)
-        adjacency_weight_sparcc = sparcc.amgut$CORR
-        colnames(adjacency_weight_sparcc) <- colnames(aa)
-        rownames(adjacency_weight_sparcc) <- colnames(aa)
-        write.table(
-          adjacency_weight_sparcc,
-          paste0(net_control_dir, "/h_study_net", kk, ".txt"),
-          col.names = NA,
-          sep = '\t',
-          quote = FALSE
-        )
-      }
-    }
-
-    ###pearson
-    if (method == "pearson")
-    {
-      for (kk in 1:n3)
-      {
-        eval(parse(text = paste(
-          "d = case_data_list[[", kk, "]]", sep = ""
-        )))
-        cor = corr.test(t(d))$r
-        pv = corr.test(t(d))$p
-        cor[pv > 0.05] = 0
-        write.table(
-          cor,
-          paste0(net_case_dir, "/d_study_net", kk, ".txt"),
-          col.names = NA,
-          sep = '\t',
-          quote = FALSE
-        )
-      }
-      ###control network
-      for (kk in 1:n3)
-      {
-        eval(parse(text = paste(
-          "h = control_data_list[[", kk, "]]", sep = ""
-        )))
-        cor = corr.test(t(d))$r
-        pv = corr.test(t(d))$p
-        cor[pv > 0.05] = 0
-        write.table(
-          cor,
-          paste0(net_control_dir, "/h_study_net", kk, ".txt"),
-          col.names = NA,
-          sep = '\t',
-          quote = FALSE
-        )
-      }
-    }
-
+    dimnames(out) <- list(colnames(aa),colnames(aa))
+    out <- .nm_matrix(out,label,"network",symmetry="error")
+    .nm_align(out,rownames(m))
   }
-
-  setwd(my.wd1)
-
-  print (paste0("case networks saved in ", net_case_dir))
-  print (paste0("control networks saved in ", net_control_dir))
-
+  d <- lapply(seq_along(case$mats),function(i) build(case$mats[[i]],paste("case",case$ids[i])))
+  h <- lapply(seq_along(ctrl$mats),function(i) build(ctrl$mats[[i]],paste("control",ctrl$ids[i])))
+  plan <- function(x,group) {
+    prefix <- if(group=="case") "d" else "h"
+    multiple <- !is.null(x$dir)||length(x$mats)>1L
+    out <- if (multiple) file.path(if(is.null(x$dir)) getwd() else dirname(x$dir),paste0("net_",group,"_dir")) else getwd()
+    names <- if (multiple) paste0(prefix,"_study_net",seq_along(x$mats),".txt") else paste0(prefix,"_net.txt")
+    target <- file.path(out,names)
+    manifest <- if (multiple) file.path(out,"netmoss_manifest.tsv") else NULL
+    if (multiple && dir.exists(out)) {
+      existing <- list.files(out,all.files=FALSE)
+      extras <- setdiff(existing[grepl("\\.(txt|tsv|tab|csv)(\\.gz)?$",existing,ignore.case=TRUE)],c(names,"netmoss_manifest.tsv"))
+      if (length(extras)) .nm_stop(out,paste("stale/unexpected tables; move them to a backup first:",paste(extras,collapse=", ")))
+    }
+    if (!overwrite && any(file.exists(c(target,manifest)))) .nm_stop(out,"output exists; choose a clean directory or overwrite=TRUE")
+    if (any(normalizePath(target,winslash="/",mustWork=FALSE) %in% stats::na.omit(c(case$paths,ctrl$paths)))) .nm_stop(out,"output would overwrite an input")
+    list(dir=out,files=target,manifest=manifest,manifest_data=data.frame(study_id=x$ids,network_file=names,n_samples=vapply(x$mats,ncol,integer(1)),input_md5=.nm_file_hash(x$paths),stringsAsFactors=FALSE))
+  }
+  dp <- plan(case,"case"); hp <- plan(ctrl,"control")
+  if (anyDuplicated(c(dp$files,hp$files,dp$manifest,hp$manifest))) stop("Conflicting output paths")
+  emit <- function(mats,p) {
+    if (!dir.exists(p$dir) && !dir.create(p$dir,recursive=TRUE)) .nm_stop(p$dir,"cannot create output directory")
+    # Stage each write in the same directory so rename is local. On Windows
+    # existing file replacement may fail; copy only after complete staging.
+    write <- function(x,f,rownames) {
+      tmp <- tempfile(".netmoss-",tmpdir=p$dir)
+      on.exit(unlink(tmp),add=TRUE)
+      utils::write.table(x,tmp,sep="\t",quote=TRUE,qmethod="double",row.names=rownames,col.names=if(rownames) NA else TRUE)
+      if (!file.copy(tmp,f,overwrite=overwrite)) .nm_stop(f,"cannot write output")
+    }
+    for(i in seq_along(mats)) write(mats[[i]],p$files[i],TRUE)
+    if(!is.null(p$manifest)) {
+      p$manifest_data$network_md5 <- .nm_file_hash(p$files)
+      write(p$manifest_data,p$manifest,FALSE)
+    }
+  }
+  emit(d,dp); emit(h,hp)
+  message("case networks saved in ",dp$dir)
+  message("control networks saved in ",hp$dir)
+  invisible(list(case=dp$files,control=hp$files))
 }

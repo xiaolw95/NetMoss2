@@ -27,407 +27,62 @@
 #' netPlot(nodes_result)
 #'
 #'
-netPlot <- function(result,
-                    num.top = 5,
-                    num.score = 30,
-                    e.th = 0.4,
-                    nodeSize = 2,
-                    nodeDize = 1.2,
-                    edgeSize = 0.2,
-                    edgeDize = 0.3,
-                    arrowSize = 0,
-                    my.layout = layout_as_star,
-                    my.label = TRUE)
-{
-  ############################################
-  my.wd = getwd()
-  nodes_result = result[[1]]
-  nodes_result = nodes_result[order(nodes_result$NetMoss_Score,decreasing = T),]
-  top.tax = as.character(nodes_result[1:num.top,1])
-
-  ##abundance fold change
-  case.all.sample = result[[4]]
-  control.all.sample = result[[5]]
-  case.all.sample = case.all.sample[order(as.character(case.all.sample$X)),]
-  control.all.sample = control.all.sample[order(as.character(control.all.sample$X)),]
-  all.sample.data = data.frame()
-  for (k in 1:nrow(case.all.sample))
-  {
-    all.sample.data[k,1] = case.all.sample[k,1]
-    all.sample.data[k,2] = mean(as.numeric(as.character(case.all.sample[k,-1])))
-    all.sample.data[k,3] = mean(as.numeric(as.character(control.all.sample[k,-1])))
-    all.sample.data[k,4] = log2((all.sample.data[k,2]+1)/(all.sample.data[k,3]+1))
+netPlot <- function(result,num.top=5,num.score=30,e.th=0.4,
+                    nodeSize=2,nodeDize=1.2,edgeSize=0.2,edgeDize=0.3,
+                    arrowSize=0,my.layout=igraph::layout_as_star,my.label=TRUE) {
+  if (!is.list(result)||length(result)<5L) stop("result must be the five-part NetMoss result")
+  nodes <- result[[1L]]
+  if(!is.data.frame(nodes)||!all(c("taxon_names","NetMoss_Score","p.adj") %in% names(nodes))) stop("Invalid NetMoss score table")
+  if(!nrow(nodes)) {warning("No NetMoss scores to plot",call.=FALSE);return(invisible(NULL))}
+  for(v in c(num.top,num.score)) if(!is.finite(v)||v<1||v!=as.integer(v)) stop("num.top and num.score must be positive integers")
+  if(!is.numeric(e.th)||length(e.th)!=1L||!is.finite(e.th)||e.th<0||e.th>1) stop("e.th must be between 0 and 1")
+  .nm_ids(nodes$taxon_names,"score taxon IDs")
+  d <- .nm_matrix(result[[4L]],"case abundance")
+  h <- .nm_matrix(result[[5L]],"control abundance")
+  dnet <- .nm_matrix(result[[2L]],"case network","network")
+  hnet <- .nm_matrix(result[[3L]],"control network","network")
+  taxa <- as.character(nodes$taxon_names)
+  if(!all(taxa %in% rownames(d))||!all(taxa %in% rownames(h))||
+     !all(taxa %in% rownames(dnet))||!all(taxa %in% rownames(hnet)))
+    stop("Score taxa missing from abundance or network input")
+  nodes <- nodes[order(nodes$NetMoss_Score,decreasing=TRUE),,drop=FALSE]
+  top <- utils::head(as.character(nodes$taxon_names),num.top)
+  pl <- utils::head(nodes,num.score)
+  tx <- as.character(pl$taxon_names)
+  pl$FC <- log2((rowMeans(d[tx,,drop=FALSE])+1)/(rowMeans(h[tx,,drop=FALSE])+1))
+  pl$type <- ifelse(pl$FC<0,"Enriched in control","Enriched in case")
+  pl$taxon_names <- factor(tx,levels=rev(tx))
+  p1 <- ggplot2::ggplot(pl,ggplot2::aes(taxon_names,NetMoss_Score,color=p.adj))+
+    ggplot2::scale_colour_distiller(palette="Spectral")+
+    ggplot2::geom_col(width=.03,fill="black")+ggplot2::geom_point(size=4)+
+    ggplot2::coord_flip()+ggplot2::theme_bw()+ggplot2::labs(y="NetMoss score",x=paste0("Top ",nrow(pl)," bacteria"))
+  p2 <- ggplot2::ggplot(pl,ggplot2::aes(taxon_names,FC,color=type))+
+    ggplot2::geom_point(size=4)+ggplot2::coord_flip()+ggplot2::theme_bw()+
+    ggplot2::geom_hline(yintercept=0)+ggplot2::labs(x="",y="Log2(FC)")+
+    ggplot2::theme(axis.text.y=ggplot2::element_blank(),axis.ticks.y=ggplot2::element_blank())
+  pp <- ggpubr::ggarrange(p1,p2,ncol=2,nrow=1,widths=c(1,.5),align="h")
+  ggplot2::ggsave("NetMoss_score.pdf",pp)
+  make_graph <- function(m) {
+    ij <- which(lower.tri(m)&abs(m)>e.th,arr.ind=TRUE)
+    edges <- data.frame(from=rownames(m)[ij[,1]],to=colnames(m)[ij[,2]],value=m[ij],stringsAsFactors=FALSE)
+    # Keep top taxa as isolated nodes even if no edges clear the threshold.
+    ids <- unique(c(edges$from,edges$to,intersect(top,rownames(m))))
+    weights <- nodes$NetMoss_Score[match(ids,nodes$taxon_names)]
+    weights[!is.finite(weights)] <- 0
+    verts <- data.frame(name=ids,score=weights,stringsAsFactors=FALSE)
+    g <- igraph::graph_from_data_frame(edges,directed=FALSE,vertices=verts)
+    igraph::V(g)$size <- nodeSize+nodeDize*10*abs(weights)
+    igraph::V(g)$color <- ifelse(ids %in% top,"#e57265","#8f8f8f")
+    igraph::V(g)$label.cex <- ifelse(ids %in% top,1,.2)
+    igraph::E(g)$color <- ifelse(edges$value<0,"#78a0c4","#e57265")
+    igraph::E(g)$width <- edgeSize+edgeDize*3*ifelse(edges$from %in% top|edges$to %in% top,1,.1)
+    g
   }
-  colnames(all.sample.data) = c("genus","case","control","FC")
-  rownames(all.sample.data) = all.sample.data$genus
-
-  ####plot NetMoss score
-  nodes_plot = nodes_result[1:num.score,]
-  nodes_plot$taxon_names = factor(nodes_plot$taxon_names,levels = rev(nodes_plot$taxon_names))
-  nodes_plot$FC = all.sample.data[as.character(nodes_plot$taxon_names),"FC"]
-  nodes_plot[which(nodes_plot$FC < 0),"type"] = "Enriched in control"
-  nodes_plot[which(nodes_plot$FC >= 0),"type"] = "Enriched in case"
-
-  ##point
-  p1 = ggplot(nodes_plot,aes(taxon_names,NetMoss_Score, color = p.adj))+
-    scale_colour_distiller(palette = "Spectral")+
-    geom_bar(stat = 'identity',width = 0.03, fill = "black")+
-    geom_point(size = 4)+
-    coord_flip()+
-    theme_bw()+
-    theme(panel.grid = element_blank())+
-    labs(y = "NetMoss score", x = paste0("Top ",num.score," bacteria"))+
-    theme(legend.position = "top")
-
-  #fold change
-  p2 = ggplot(nodes_plot,aes(taxon_names,FC,color = type))+
-    geom_point(size = 4)+coord_flip()+
-    theme_bw()+theme(panel.grid = element_blank())+
-    geom_hline(yintercept = 0)+
-    scale_color_brewer(palette = "Pastel1", name = "")+
-    labs(x = "", y = "Log2(FC)")+
-    theme(legend.position = "top")+
-    theme(axis.text.y = element_blank(),
-          axis.ticks.y = element_blank())
-
-  pp = ggarrange(p1,p2,NULL,ncol = 3,nrow = 1,widths = c(1,0.3,0.1),align = "h")
-
-
-    #####highlight top taxon
-  ##case
-  e1.case = data.frame(result[[2]])
-  e1.case[upper.tri(e1.case)] <- 0
-  e1.case$genus = rownames(e1.case)
-  e2.case = melt(e1.case, id.vars = "genus")
-  e2.case = e2.case[which(e2.case$value != 0), ]
-  ##
-  e2.case$genus = as.character(e2.case$genus)
-  e2.case$genus = gsub("\\.", "-", e2.case$genus)
-  e2.case$genus = gsub(" ", "-", e2.case$genus)
-  e2.case$genus = gsub('\\[', '', e2.case$genus)
-  e2.case$genus = gsub('\\]', '', e2.case$genus)
-  e2.case$genus = gsub("\\.", "-", e2.case$genus)
-  e2.case$variable = as.character(e2.case$variable)
-  e2.case$variable = gsub("\\.", "-", e2.case$variable)
-  e2.case$variable = gsub(" ", "-", e2.case$variable)
-  e2.case$variable = gsub('\\[', '', e2.case$variable)
-  e2.case$variable = gsub('\\]', '', e2.case$variable)
-  e2.case$variable = gsub("\\.", "-", e2.case$variable)
-
-  edge.case = e2.case[which(e2.case$genus != e2.case$variable), ]
-  edge.case2 = edge.case[which(abs(edge.case$value) > e.th), ]
-
-  node.case = data.frame(unique(c(
-    as.character(edge.case2$genus),
-    as.character(edge.case2$variable)
-  )))
-  colnames(node.case) = "node"
-  rownames(node.case) = node.case$node
-  rownames(nodes_result) = nodes_result$taxon_names
-
-  top.tax2 = intersect(top.tax,node.case$node)
-  if (length(top.tax2) == 0)
-  {
-    warning("the threshold is too high to find the target taxon in the case networks!")
-  }
-
-  inter.genus = intersect(as.character(node.case$node),as.character(nodes_result$taxon_names))
-  node.case[inter.genus,"score"] = nodes_result[inter.genus,"NetMoss_Score"]
-  node.case2 = node.case
-  if (ncol(node.case2[which(is.na(node.case2$score)),]) != 0)
-  {
-    node.case2[which(is.na(node.case2$score)),"score"] = 0
-  }else
-  {
-    node.case2 = node.case2
-  }
-
-  node.case2$weight = abs(node.case2$score)
-  node.case2$class = 1   ### gray
-  node.case2[top.tax2, "class"] = 2  ###red
-
-  edge.case2$weight = 0.1
-  for (kk in 1:length(top.tax2))
-  {
-    for (mm in 1:nrow(edge.case2))
-    {
-      if (as.character(edge.case2[mm,1]) == top.tax2[kk] || as.character(edge.case2[mm,2]) == top.tax2[kk])
-      {
-        edge.case2[mm,"weight"] = 1
-      }else
-      {
-        next
-      }
-    }
-  }
-
-  edge.case2$class = 1  ##positive red
-  edge.case2[which(edge.case2$value < 0), "class"] = 2   #negative blue
-
-
-  ###plot
-  g1 <- graph.empty()
-  g1 <- graph_from_data_frame(edge.case2, vertices = node.case2)
-  #
-  nodeSize <- nodeSize
-  nodeDize <- nodeDize
-  edgeSize <- edgeSize
-  edgeDize <- edgeDize
-  VColor <- c("#8f8f8f", "#e57265")
-  EColor <- c("#e57265", "#78a0c4")
-  VText <- c(0.2,1)
-  V(g1)$size <-
-    nodeSize + nodeDize * 10 * as.numeric(as.vector(node.case2$weight))
-  V(g1)$color <- VColor[node.case2$class]
-  V(g1)$label.cex <- VText[node.case2$class]
-  V(g1)$frame.color <- "black"
-  E(g1)$width <-
-    edgeSize + (edgeDize * abs(3 * as.numeric(as.vector(
-      edge.case2$weight
-    ))))
-  E(g1)$color <- EColor[edge.case2$class]
-  E(g1)$arrow.size <- arrowSize
-
-
-  ##control
-  e1.control = data.frame(result[[3]])
-  e1.control[upper.tri(e1.control)] <- 0
-  e1.control$genus = rownames(e1.control)
-  e2.control = melt(e1.control, id.vars = "genus")
-  e2.control = e2.control[which(e2.control$value != 0), ]
-  ##
-  e2.control$genus = as.character(e2.control$genus)
-  e2.control$genus = gsub("\\.", "-", e2.control$genus)
-  e2.control$genus = gsub(" ", "-", e2.control$genus)
-  e2.control$genus = gsub('\\[', '', e2.control$genus)
-  e2.control$genus = gsub('\\]', '', e2.control$genus)
-  e2.control$genus = gsub("\\.", "-", e2.control$genus)
-  e2.control$variable = as.character(e2.control$variable)
-  e2.control$variable = gsub("\\.", "-", e2.control$variable)
-  e2.control$variable = gsub(" ", "-", e2.control$variable)
-  e2.control$variable = gsub('\\[', '', e2.control$variable)
-  e2.control$variable = gsub('\\]', '', e2.control$variable)
-  e2.control$variable = gsub("\\.", "-", e2.control$variable)
-
-  edge.control = e2.control[which(e2.control$genus != e2.control$variable), ]
-  edge.control2 = edge.control[which(abs(edge.control$value) > e.th), ]
-
-  node.control = data.frame(unique(c(
-    as.character(edge.control2$genus),
-    as.character(edge.control2$variable)
-  )))
-  colnames(node.control) = "node"
-  rownames(node.control) = node.control$node
-  rownames(nodes_result) = nodes_result$taxon_names
-
-  top.tax2 = intersect(top.tax,node.control$node)
-  if (length(top.tax2) == 0)
-  {
-    warning("the threshold is too high to find the target taxon in the control networks!")
-  }
-
-  inter.genus = intersect(as.character(node.control$node),as.character(nodes_result$taxon_names))
-  node.control[inter.genus,"score"] = nodes_result[inter.genus,"NetMoss_Score"]
-  node.control2 = node.control
-  if (ncol(node.control2[which(is.na(node.control2$score)),]) != 0)
-  {
-    node.control2[which(is.na(node.control2$score)),"score"] = 0
-  }else
-  {
-    node.control2 = node.control2
-  }
-
-  node.control2$weight = abs(node.control2$score)
-  node.control2$class = 1   ### gray
-  node.control2[top.tax2, "class"] = 2  ###red
-
-  edge.control2$weight = 0.1
-  for (kk in 1:length(top.tax2))
-  {
-    for (mm in 1:nrow(edge.control2))
-    {
-      if (as.character(edge.control2[mm,1]) == top.tax2[kk] || as.character(edge.control2[mm,2]) == top.tax2[kk])
-      {
-        edge.control2[mm,"weight"] = 1
-      }else
-      {
-        next
-      }
-    }
-  }
-
-  edge.control2$class = 1  ##positive red
-  edge.control2[which(edge.control2$value < 0), "class"] = 2   #negative blue
-
-
-  ###plot
-  g2 <- graph.empty()
-  g2 <- graph_from_data_frame(edge.control2, vertices = node.control2)
-  #
-  nodeSize <- nodeSize
-  nodeDize <- nodeDize
-  edgeSize <- edgeSize
-  edgeDize <- edgeDize
-  VColor <- c("#8f8f8f", "#e57265")
-  EColor <- c("#e57265", "#78a0c4")
-  VText <- c(0.2,1)
-  V(g2)$size <-
-    nodeSize + nodeDize * 10 * as.numeric(as.vector(node.control2$weight))
-  V(g2)$color <- VColor[node.control2$class]
-  V(g2)$label.cex <- VText[node.control2$class]
-  V(g2)$frame.color <- "black"
-  E(g2)$width <-
-    edgeSize + (edgeDize * abs(3 * as.numeric(as.vector(
-      edge.control2$weight
-    ))))
-  E(g2)$color <- EColor[edge.control2$class]
-  E(g2)$arrow.size <- arrowSize
-
-  ########
-  if (!my.label)
-  {
-    par(mfrow = c(1, 1))
-    ##half circle
-    p11 = ggplot() +
-      geom_ellipse(aes(x0 = 0, y0 = 0, a = 10, b = 6, angle = 0),
-                   fill = "#f6a5c0", alpha = 0.1, color = NA) +
-      scale_y_continuous(limits = c(-6,0),expand = c(0,0))+coord_flip()+
-      theme_void()
-    ##half circle
-    p12 = ggplot() +
-      geom_ellipse(aes(x0 = 0, y0 = 0, a = 10, b = 6, angle = 0),
-                   fill = "#93cf96", alpha = 0.1, color = NA) +
-      scale_y_continuous(limits = c(0,6),expand = c(0,0))+coord_flip()+
-      theme_void()
-
-    multiplot(p11,p12,cols = 2)
-
-    ##case
-    par(fig=c(0,0.5,0.1,0.9),new=TRUE)
-    plot(
-      g1,
-      layout = my.layout,
-      vertex.frame.color = "NA",
-      vertex.shapes = "none",
-      vertex.label = ""
-    )
-
-    ##title
-    par(fig=c(0.3,0.4,0.8,0.95),new=TRUE)
-    title("case network")
-
-    ##legend
-    par(fig=c(0.1,0.4,0.1,0.3),new=TRUE)
-    legend(
-      x = -1,
-      y = -1.5,
-      bty = "n",
-      ####edges color
-      c("positive correlation", "negative correlation"),
-      lty = 1,
-      lwd = 2,
-      col = EColor
-    )
-
-    ##control
-    par(fig=c(0.5,1,0.1,0.9),new=TRUE)
-    plot(
-      g2,
-      layout = my.layout,
-      vertex.frame.color = "NA",
-      vertex.shapes = "none",
-      vertex.label = ""
-    )
-
-    ##title
-    par(fig=c(0.5,0.7,0.8,0.95),new=TRUE)
-    title("control network")
-
-    ##legend
-    par(fig=c(0.5,0.8,0.1,0.3),new=TRUE)
-    legend(
-      x = -1.5,
-      y = -1.5,
-      bty = "n",
-      ####nodes color
-      c("others", "key taxon"),
-      pch = 21,
-      pt.bg = VColor
-    )
-  }else
-  {
-    par(mfrow = c(1, 1))
-    ##half circle
-    p11 = ggplot() +
-      geom_ellipse(aes(x0 = 0, y0 = 0, a = 10, b = 6, angle = 0),
-                   fill = "#f6a5c0", alpha = 0.1, color = NA) +
-      scale_y_continuous(limits = c(-6,0),expand = c(0,0))+coord_flip()+
-      theme_void()
-    ##half circle
-    p12 = ggplot() +
-      geom_ellipse(aes(x0 = 0, y0 = 0, a = 10, b = 6, angle = 0),
-                   fill = "#93cf96", alpha = 0.1, color = NA) +
-      scale_y_continuous(limits = c(0,6),expand = c(0,0))+coord_flip()+
-      theme_void()
-
-    multiplot(p11,p12,cols = 2)
-
-    ##case
-    par(fig=c(0,0.5,0.1,0.9),new=TRUE)
-    plot(
-      g1,
-      layout = my.layout,
-      vertex.frame.color = "NA",
-      vertex.shapes = "none"
-    )
-
-    ##title
-    par(fig=c(0.3,0.4,0.8,0.95),new=TRUE)
-    title("case network")
-
-    ##legend
-    par(fig=c(0.1,0.4,0.1,0.3),new=TRUE)
-    legend(
-      x = -1,
-      y = -1.5,
-      bty = "n",
-      ####edges color
-      c("positive correlation", "negative correlation"),
-      lty = 1,
-      lwd = 2,
-      col = EColor
-    )
-
-    ##control
-    par(fig=c(0.5,1,0.1,0.9),new=TRUE)
-    plot(
-      g2,
-      layout = my.layout,
-      vertex.frame.color = "NA",
-      vertex.shapes = "none"
-    )
-
-    ##title
-    par(fig=c(0.5,0.7,0.8,0.95),new=TRUE)
-    title("control network")
-
-    ##legend
-    par(fig=c(0.5,0.8,0.1,0.3),new=TRUE)
-    legend(
-      x = -1.5,
-      y = -1.5,
-      bty = "n",
-      ####nodes color
-      c("others", "key taxon"),
-      pch = 21,
-      pt.bg = VColor
-    )
-  }
-
-    setwd(my.wd)
-
-    ###score
-    ggsave("NetMoss_score.pdf", pp)
-
-    print (paste0("the NetMoss score saved in ", my.wd))
-  }
+  g1 <- make_graph(dnet); g2 <- make_graph(hnet)
+  grDevices::pdf("NetMoss_network.pdf",width=12,height=6)
+  on.exit(grDevices::dev.off(),add=TRUE)
+  graphics::par(mfrow=c(1,2))
+  draw <- function(g,title) plot(g,layout=my.layout,vertex.label=if(my.label) igraph::V(g)$name else NA,edge.arrow.size=arrowSize,main=title)
+  draw(g1,"case network");draw(g2,"control network")
+  invisible(list(case=g1,control=g2,score=pp))
+}

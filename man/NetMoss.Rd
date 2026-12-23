@@ -12,7 +12,10 @@ NetMoss(
   scaled = TRUE,
   deepSplit = 4,
   minModuleSize = 20,
-  soft_pow = 5
+  soft_pow = 5,
+  pair_by = c("auto", "position"),
+  symmetry = c("error", "conservative"),
+  missing_edges = c("zero", "available")
 )
 }
 \arguments{
@@ -31,12 +34,15 @@ NetMoss(
 \item{minModuleSize}{numerical. Minimum module size. Set to 20 by default.}
 
 \item{soft_pow}{numerical. Soft power for module division. Set to 5 by default.}
+\item{pair_by}{Study matching, passed to getNetwork.}
+\item{symmetry}{Network symmetry policy, passed to getNetwork.}
+\item{missing_edges}{Missing edge policy, passed to getNetwork.}
 }
 \value{
 The output of the NetMoss function is a list contains NetMoss score and integrated results, which could be used in the downstream analysis.
-The first list: nodes_result[\link{1}] is the NetMoss score and p value of each taxon;
-The second and the third list: nodes_result[\link{2}] and nodes_result[\link{3}] are integrated networks constructed from case and control data;
-The 4th and thd 5th list: nodes_result[\link{4}] and nodes_result[\link{5}] are case and control data from the input.
+The first list: \code{nodes_result[[1]]} is the NetMoss score and p value of each taxon;
+The second and the third list: \code{nodes_result[[2]]} and \code{nodes_result[[3]]} are integrated networks constructed from case and control data;
+The 4th and thd 5th list: \code{nodes_result[[4]]} and \code{nodes_result[[5]]} are case and control data from the input.
 }
 \description{
 This is a function to identify differential bacteria between case and control data set.

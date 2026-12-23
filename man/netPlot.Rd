@@ -14,7 +14,7 @@ netPlot(
   edgeSize = 0.2,
   edgeDize = 0.3,
   arrowSize = 0,
-  my.layout = layout_as_star,
+  my.layout = igraph::layout_as_star,
   my.label = TRUE
 )
 }

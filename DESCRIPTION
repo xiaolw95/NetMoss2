@@ -1,35 +1,37 @@
 Package: NetMoss2
 Title: Identify Differential Bacteria from Network
-Version: 0.2.0
+Version: 0.3.0
 Authors@R: 
     c(
 	person("Liwen","Xiao",role = c("aut","cre"), email = 'xiaolw95@163.com'),
 	person("Fengyi","Zhang",role = "aut")
 	)
-Description: This is a package to identify differential bacteria between case and control data set based on network. Dependency on R >= 3.5.0
+Description: Identifies differential microbial taxa between groups by integrating
+    microbial correlation networks and quantifying network module structure shifts.
 License: MIT + file LICENSE
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)
 RoxygenNote: 7.1.2
-Imports: 
-    coin,
-    psych,
-    rsparcc,
-    yaml
-Depends: 
-    WeightedROC,
-    WGCNA,
-    pROC,
-    plotROC,
+Depends:
+    R (>= 3.5.0)
+Imports:
+    dynamicTreeCut,
     ggplot2,
-    reshape2,
-    Rmisc,
-    ggforce,
-    igraph,
     ggpubr,
+    grDevices,
+    graphics,
+    igraph,
+    psych,
     randomForest,
-    doBy
-Suggests: 
+    stats,
+    tools,
+    utils,
+    WeightedROC,
+    WGCNA
+Suggests:
+    rsparcc,
     testthat (>= 3.0.0)
+Remotes:
+    MPBA/r-sparcc
 Config/testthat/edition: 3
 LazyData: true 

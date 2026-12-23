@@ -10,7 +10,11 @@ netROC(
   marker,
   metadata,
   plot.roc = TRUE,
-  train.num = 20
+  train.num = 20,
+  pair_by = c("auto", "position"),
+  seed = NULL,
+  ntree = 1000L,
+  cv_repeats = 5L
 )
 }
 \arguments{
@@ -25,6 +29,10 @@ netROC(
 \item{plot.roc}{logical.If TURE then the combined ROC will be plotted.}
 
 \item{train.num}{numerical. training times for the module. 20 was set by default.}
+\item{pair_by}{Study matching where metadata study IDs are unavailable.}
+\item{seed}{Optional random seed.}
+\item{ntree}{Number of trees in each random forest.}
+\item{cv_repeats}{Number of inner cross-validation repetitions.}
 }
 \value{
 a TPR and FPR table of the combined study.
@@ -34,22 +42,9 @@ This is a function to plot ROC of combined study.
 }
 \examples{
 data(testData)
-case_dir = mydata[[1]]
-control_dir = mydata[[2]]
-nodes_result = NetMoss(case_dir = case_dir,
-     control_dir = control_dir,
-     net_case_dir = mydata[[3]],
-     net_control_dir = mydata[[4]])
-result = nodes_result[[1]]
-marker = data.frame(result[which(result$p.adj < 0.05),])
-marker = data.frame(marker[which(marker$NetMoss_Score > 0.3),])
-rownames(marker) = marker$taxon_names
-metadata = mydata[[5]]
-myROC = netROC(case_dir = case_dir,
-     control_dir = control_dir,
-     marker = marker,
-     metadata = metadata,
-     plot.roc = TRUE,
-     train.num = 20)
-
+taxa <- intersect(as.character(mydata[[1]][[1]]), as.character(mydata[[2]][[1]]))
+marker <- head(taxa, 3)
+myROC <- netROC(mydata[[1]], mydata[[2]], marker, mydata[[5]],
+                plot.roc = FALSE, train.num = 2, ntree = 50,
+                cv_repeats = 1, seed = 42)
 }

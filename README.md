@@ -27,7 +27,7 @@ For some R packages like [rsparcc](https://github.com/MPBA/r-sparcc), installati
 
 For example:   
 ```
-install_github("MPBA/r-sparcc")
+remotes::install_github("MPBA/r-sparcc")
 ```
 
 ## Basic Usage     
@@ -54,7 +54,7 @@ Abundance or network matrix should be included in the input.
 ##### Abundance Table
 `case_dir` or `control_dir` includes abundance matrix which refers to the relative abundance of case or contol samples, with the row as bacteria and the column as samples. Abundance file can be processed from raw sequence using [QIIME2](https://qiime2.org/), [MetaPhlAn3](https://github.com/biobakery/MetaPhlAn) or other tools.     
 
-`NOTE:` be sure that set `header = T` when you read the data and leave `the name of the first column as blank` as the following example:          
+`NOTE:` The first column is the taxon ID (blank or named header); use unique taxon and sample IDs. TSV/CSV, compressed text tables, and in-memory matrices or data.frames with explicit taxon rownames are supported:
 |   | sample1 | sample2 | sample3 |    
 |  ---  |  ---  |  ---  |  ---  |       
 |   taxon1    |    60   |    20   |   10    |       
@@ -75,12 +75,12 @@ Abundance or network matrix should be included in the input.
 ##### Network Construction
 For convenience, we also provide a `netBuild` function to build microbial networks from abundance tables. To use this function, users are asked to provide abundance directories (contain case and control abundance tables). Network matrix will be output to the same parent directories automatically. For single file usage, users are asked to provided the abundance matrix only.      
 
-`NOTE:` The `netBuild` function will creat "net_case_dir" and "net_control_dir" directories and output the network results into them. If the same directories exist, files will be overwritten.     
+`NOTE:` The `netBuild` function will creat "net_case_dir" and "net_control_dir" directories and output the network results into them. Existing expected output names may be overwritten, but stale/unexpected table files are rejected. Use overwrite = FALSE to prevent overwrites.
 
 First, make sure that you have the package [rsparcc](https://github.com/MPBA/r-sparcc) installed.     
 
 ```
-install_github("MPBA/r-sparcc")
+remotes::install_github("MPBA/r-sparcc")
 ```
 
 Next, you can load `rsparcc` and build the network.
@@ -96,8 +96,16 @@ netBuild(case_dir = case_dir,
 `method:` the method to build networks. "sparcc" and "pearson" strategy are provided to choose.
 
 
+## Input compatibility and study matching
+
+- Abundance tables have taxa in rows and samples in columns. Preserve unique IDs with check.names = FALSE. Blank or named first-column taxon IDs, explicit rownames, TSV/CSV, BOM/CRLF and gzip-compressed text files are supported. Excel workbooks must be exported as text tables. Negative, missing, non-finite and nonnumeric abundances are rejected with a location; no implicit taxa aggregation or sample averaging. Sample IDs must be unique across the input studies and groups.
+- Network matrices must have matching row/column taxon IDs and finite correlation weights in [-1,1]. Columns are aligned by name. Unique legacy make.names() mappings can be recovered with a warning; ambiguous mappings are rejected. Asymmetric input is rejected by default; for legacy Pearson tables with a one-sided significance mask, explicitly use symmetry = "conservative", which retains only edges present in both directions. Conflicting nonzero values always fail.
+- Inputs may be paths, directories, matrices or data.frames, or named lists. Example: getNetwork(list(study1 = a1, study2 = a2), control, list(study2 = n2, study1 = n1), control_network). Named lists are matched by ID, independent of list order; legacy d/h_studyN naming is also supported. Directory output from netBuild() includes a manifest linking networks to input study IDs, sample counts and checksums of input/output text files. Arbitrary differently named studies require explicit named lists or pair_by = "position" after the user verifies sorted order. No changes to working directory.
+- netBuild(..., method = "pearson", p_adjust = "holm") uses the adjusted p-value symmetrically in both directions, protecting against the asymmetric raw/adjusted output of psych. Use p_adjust = "none" for raw p-values. Constant taxa become isolated nodes with a warning. Existing target output files can be replaced; unexpected stale table files are rejected. Set overwrite = FALSE to prevent replacement.
+- getNetwork(..., missing_edges = "zero") preserves the original zero-padding assumption when taxa are missing across studies, but now integrates ALL matched studies using the true number of samples. Choose missing_edges = "available" to use only studies whose networks contain both taxa. This option changes the analysis assumption and should be recorded.
+
 ## Output
-The output of the NetMoss function is a list contains NetMoss score and integrated results, which could be used in the downstream analysis.           
+The output of the NetMoss function is a list containing NetMoss score and integrated results, which could be used in the downstream analysis.
 The first list: `nodes_result[[1]]` is the NetMoss score and p value of each taxon;     
 The second and the third list: `nodes_result[[2]]` and `nodes_result[[3]]` are integrated networks constructed from case and control data;     
 The 4th and thd 5th list: `nodes_result[[4]]` and `nodes_result[[5]]` are case and control data from the input.      
@@ -122,7 +130,7 @@ netPlot(result = nodes_result,
         num.top = 5,
         num.score = 30,
         e.th = 0.4,
-        my.layout = layout_components,
+        my.layout = igraph::layout_components,
         my.label = TRUE)
 ```
 `result:` the result from NetMoss function. This is a list contained NetMoss score and integrated networks.         
@@ -143,7 +151,7 @@ The image highlights the top 5 taxon with the highest NetMoss score. The taxon n
 <img src="https://github.com/xiaolw95/NetMoss2/blob/main/pic/network.png" width = "600px">          
 
 ## Classification       
-In this section, we provide a pipeline to classify case and control groups based on the NetMoss markers. Iterative training and 10-fold cross validation stpes are implemented to guarantee the markers contain network and abundance informations. For this reason, it will take a long time to process the real datasets which contain large samples. Please be patient.
+In this section, we provide a pipeline to classify case and control groups based on the NetMoss markers. Repeated stratified holdout and training-only feature selection are used. Cross-validation uses up to 10 folds depending on the available training class sizes. All held-out predictions are retained and averaged per sample, rather than selecting the split with the highest test AUC. Each study has equal total weight. This is internal validation, not independent external validation; marker discovery must also be performed independently for an unbiased external estimate. The new AUC is not directly comparable to the previous best-split AUC.
 ```
 netROC(case_dir = case_dir,
       control_dir = control_dir,
@@ -157,7 +165,7 @@ netROC(case_dir = case_dir,
 `marker:` a table of combined markers identified by NetMoss.     
 `metadata:`  a table of clinical informations for all studies.     
 `plot.roc:`  a logical parameter. If TRUE then the combined ROC of the result of classification will be plotted.     
-`train.num:`  a numerical parameter which refers to trainning times of the model. By default, it is set to 20.        
+`train.num:`  number of repeated stratified holdouts (default 20). Optional seed makes the random splits reproducible; ntree and cv_repeats control training cost.
 
 First of all, efficient markers should be selected manually from the NetMoss result by users. Generally, we recommend a less strict threshold for the sparse network.
 Also, a metadata file contains disease or health information for each sample needs to be inculded. The format should be like this:     

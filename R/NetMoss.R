@@ -10,10 +10,13 @@
 #' @param minModuleSize numerical. Minimum module size. Set to 20 by default.
 #' @param soft_pow numerical. Soft power for module division. Set to 5 by default.
 #'
+#' @param pair_by Study matching, passed to getNetwork.
+#' @param symmetry Network symmetry handling, passed to getNetwork.
+#' @param missing_edges Missing edge policy, passed to getNetwork.
 #' @return The output of the NetMoss function is a list contains NetMoss score and integrated results, which could be used in the downstream analysis.
-#' The first list: nodes_result[[1]] is the NetMoss score and p value of each taxon;
-#' The second and the third list: nodes_result[[2]] and nodes_result[[3]] are integrated networks constructed from case and control data;
-#' The 4th and thd 5th list: nodes_result[[4]] and nodes_result[[5]] are case and control data from the input.
+#' The first list: `nodes_result[[1]]` is the NetMoss score and p value of each taxon;
+#' The second and the third list: `nodes_result[[2]]` and `nodes_result[[3]]` are integrated networks constructed from case and control data;
+#' The 4th and thd 5th list: `nodes_result[[4]]` and `nodes_result[[5]]` are case and control data from the input.
 #' @export
 #'
 #' @examples
@@ -31,7 +34,10 @@ NetMoss <-
            scaled = TRUE,
            deepSplit = 4,
            minModuleSize = 20,
-           soft_pow = 5) {
+           soft_pow = 5,
+           pair_by = c("auto", "position"),
+           symmetry = c("error", "conservative"),
+           missing_edges = c("zero", "available")) {
     my.wd = getwd()
 
     result = list()
@@ -40,7 +46,9 @@ NetMoss <-
       case_dir = case_dir,
       control_dir = control_dir,
       net_case_dir = net_case_dir,
-      net_control_dir = net_control_dir
+      net_control_dir = net_control_dir,
+      pair_by = match.arg(pair_by), symmetry = match.arg(symmetry),
+      missing_edges = match.arg(missing_edges)
     )
 
     case_union = netAll[[1]]

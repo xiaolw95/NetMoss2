@@ -32,12 +32,29 @@ NetzGO <-
            control_mod,
            case_mod,
            scaled = TRUE) {
+    taxa <- rownames(control_mat)
+    if (!length(taxa) || !identical(taxa,rownames(case_mat)) ||
+        !identical(taxa,colnames(control_mat)) || !identical(taxa,colnames(case_mat)))
+      stop("Network matrices must be aligned by taxon before scoring")
+    if (!identical(dim(control_mat),dim(control_dist)) || !identical(dim(case_mat),dim(case_dist)) ||
+        length(control_mod)!=length(taxa) || length(case_mod)!=length(taxa) ||
+        anyNA(control_mod) || anyNA(case_mod) || any(!is.finite(control_dist)) || any(!is.finite(case_dist)))
+      stop("Invalid distance matrix or module assignment")
+    for(m in list(control_dist,case_dist))
+      if ((!is.null(rownames(m))&&!identical(rownames(m),taxa)) ||
+          (!is.null(colnames(m))&&!identical(colnames(m),taxa)))
+        stop("Distance matrix taxon order differs from network order")
+    scale_safe <- function(x) {
+      span <- max(x)-min(x)
+      if (span==0) return(x*0)
+      (x-min(x))/span
+    }
     if (scaled) {
       message ("distance matrix scaled")
       control_dist_scaled <-
-        (control_dist - min(control_dist)) / (max(control_dist) - min(control_dist))
+        scale_safe(control_dist)
       case_dist_scaled <-
-        (case_dist - min(case_dist)) / (max(case_dist) - min(case_dist))
+        scale_safe(case_dist)
       control_dist <- control_dist_scaled
       case_dist <- case_dist_scaled
     }
@@ -63,27 +80,18 @@ NetzGO <-
       row_num <- which(control_mod == i)
       col_num <- which(control_mod == i)
       nodes$control.mod.degree[row_num] <-
-        rowSums(control_mat[row_num, col_num]) - 1 - rowSums(control_mat[row_num,-col_num])
+        rowSums(control_mat[row_num, col_num, drop=FALSE]) - 1 - rowSums(control_mat[row_num,-col_num, drop=FALSE])
     }
 
     for (i in dynamicMods_case_names) {
       row_num <- which(case_mod == i)
       col_num <- which(case_mod == i)
       nodes$case.mod.degree[row_num] <-
-        rowSums(case_mat[row_num, col_num]) - 1 - rowSums(case_mat[row_num,-col_num])
+        rowSums(case_mat[row_num, col_num, drop=FALSE]) - 1 - rowSums(case_mat[row_num,-col_num, drop=FALSE])
     }
 
-    nodes$diff.mod.degree <-
-      (nodes$case.mod.degree - min(nodes$case.mod.degree)) / (max(nodes$case.mod.degree) -
-                                                                min(nodes$case.mod.degree)) - (nodes$control.mod.degree - min(nodes$control.mod.degree)) /
-      (max(nodes$control.mod.degree) - min(nodes$control.mod.degree))
-    nodes$diff.mod.degree.abs <-
-      abs((nodes$case.mod.degree - min(nodes$case.mod.degree)) / (max(nodes$case.mod.degree) -
-                                                                    min(nodes$case.mod.degree)) - (nodes$control.mod.degree - min(nodes$control.mod.degree)) /
-            (
-              max(nodes$control.mod.degree) - min(nodes$control.mod.degree)
-            )
-      )
+    nodes$diff.mod.degree <- scale_safe(nodes$case.mod.degree)-scale_safe(nodes$control.mod.degree)
+    nodes$diff.mod.degree.abs <- abs(nodes$diff.mod.degree)
 
     control.nodes.to.mods.dist <-
       as.data.frame(matrix(
@@ -117,10 +125,10 @@ NetzGO <-
       target_case_mod <- strsplit(i, "-")[[1]][2]
 
       case_mod_names <-
-        dynamicMods_inter_names[grep(target_control_mod, dynamicMods_inter_names)]
+        dynamicMods_inter_names[vapply(strsplit(dynamicMods_inter_names, "-", fixed=TRUE),function(x) x[1]==target_control_mod,logical(1))]
       case_mod_names <- setdiff(case_mod_names, i)
       control_mod_names <-
-        dynamicMods_inter_names[grep(target_case_mod, dynamicMods_inter_names)]
+        dynamicMods_inter_names[vapply(strsplit(dynamicMods_inter_names, "-", fixed=TRUE),function(x) x[2]==target_case_mod,logical(1))]
       control_mod_names <- setdiff(control_mod_names, i)
 
       for (j in case_mod_names) {
@@ -136,8 +144,8 @@ NetzGO <-
     for (i in names(table(dynamicMods_inter))) {
       target_num <- which(nodes$dynamicMods_inter == i)
       for (j in target_num) {
-        nodes$netzgo.scale[j] <-
-          (nodes$netzgo[j] - min(nodes$netzgo[target_num])) / (max(nodes$netzgo[target_num]) - min(nodes$netzgo[target_num]))
+        span <- max(nodes$netzgo[target_num])-min(nodes$netzgo[target_num])
+        nodes$netzgo.scale[j] <- if(span>0) (nodes$netzgo[j]-min(nodes$netzgo[target_num]))/span else NA_real_
       }
     }
     if (length(which(is.na(nodes$netzgo.scale))) != 0)
@@ -175,7 +183,8 @@ NetzGO <-
 
     if (nrow(nodes) == 0)
     {
-      return(warning("No significant nodes identified!"))
+      warning("No positive finite NetMoss scores identified",call.=FALSE)
+      return(nodes)
     }else
     {
       return(nodes)

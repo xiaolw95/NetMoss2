@@ -27,6 +27,14 @@ divModule <-
            minModuleSize = 20,
            soft_pow = 5) {
     message ("dividing modules...")
+    if (!is.matrix(case_union)||!is.matrix(control_union)||nrow(case_union)<2L ||
+        !identical(dimnames(case_union),dimnames(control_union)) ||
+        any(!is.finite(case_union)) || any(!is.finite(control_union)))
+      stop("case_union and control_union must be aligned finite matrices")
+    if (!is.numeric(soft_pow)||length(soft_pow)!=1L||!is.finite(soft_pow)||soft_pow<=0)
+      stop("soft_pow must be a positive finite number")
+    if (!is.numeric(minModuleSize)||length(minModuleSize)!=1L||!is.finite(minModuleSize)||minModuleSize<1)
+      stop("minModuleSize must be a positive number")
 
     adj_control <- as.matrix(0.5 + 0.5 * control_union)
     adj_case <- as.matrix(0.5 + 0.5 * case_union)
@@ -46,7 +54,7 @@ divModule <-
       soft_pow_control <- soft_pow
       adj_soft_control <-
         pow_adjacency(adj_control, soft_pow_control)
-      TOM_control <- TOMsimilarity(adj_soft_control)
+      TOM_control <- WGCNA::TOMsimilarity(adj_soft_control)
       dissTOM_control <- 1 - TOM_control
       # Call the hierarchical clustering function
       geneTree_control = hclust(as.dist(dissTOM_control), method = "average")
@@ -54,7 +62,7 @@ divModule <-
       minModuleSize = minModuleSize
 
       # Module identification using dynamic tree cut:
-      dynamicMods_control = cutreeDynamic(
+      dynamicMods_control = dynamicTreeCut::cutreeDynamic(
         dendro = geneTree_control,
         distM = dissTOM_control,
         deepSplit = deepSplit,
@@ -63,13 +71,13 @@ divModule <-
       )
 
       print(table(dynamicMods_control))
-      dynamicColors_control = labels2colors(dynamicMods_control)
+      dynamicColors_control = WGCNA::labels2colors(dynamicMods_control)
     }
     ##disease network modularization
     for (i in 7) {
       soft_pow_case <- soft_pow
       adj_soft_case <- pow_adjacency(adj_case, soft_pow_case)
-      TOM_case <- TOMsimilarity(adj_soft_case)
+      TOM_case <- WGCNA::TOMsimilarity(adj_soft_case)
       dissTOM_case <- 1 - TOM_case
       # Call the hierarchical clustering function
       geneTree_case = hclust(as.dist(dissTOM_case), method = "average")
@@ -78,7 +86,7 @@ divModule <-
       minModuleSize = minModuleSize
 
       # Module identification using dynamic tree cut:
-      dynamicMods_case = cutreeDynamic(
+      dynamicMods_case = dynamicTreeCut::cutreeDynamic(
         dendro = geneTree_case,
         distM = dissTOM_case,
         deepSplit = deepSplit,
@@ -87,7 +95,7 @@ divModule <-
       )
 
       print(table(dynamicMods_case))
-      dynamicColors_case = labels2colors(dynamicMods_case)
+      dynamicColors_case = WGCNA::labels2colors(dynamicMods_case)
     }
 
     modDivision = list(dissTOM_case,

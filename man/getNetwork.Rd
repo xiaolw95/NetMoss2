@@ -4,7 +4,9 @@
 \alias{getNetwork}
 \title{Integrating Networks.}
 \usage{
-getNetwork(case_dir, control_dir, net_case_dir, net_control_dir)
+getNetwork(case_dir, control_dir, net_case_dir, net_control_dir,
+  pair_by = c("auto", "position"), symmetry = c("error", "conservative"),
+  missing_edges = c("zero", "available"))
 }
 \arguments{
 \item{case_dir}{string.The directory of diseased data set or a single diseased file.}
@@ -14,6 +16,9 @@ getNetwork(case_dir, control_dir, net_case_dir, net_control_dir)
 \item{net_case_dir}{string.The directory of network correlation of diseased data set or a single diseased network file.}
 
 \item{net_control_dir}{string.The directory of network correlation of healthy data set or a single healthy network file.}
+\item{pair_by}{Study matching; auto uses IDs and manifests, position is explicit order.}
+\item{symmetry}{Reject asymmetric networks or use conservative mask conversion.}
+\item{missing_edges}{Zero-pad taxa as in the original method, or pool only available taxon pairs.}
 }
 \value{
 integrated diseased and healthy networks.
